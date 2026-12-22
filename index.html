@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PokemeowTCG</title>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet">
+        <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>ระบบจดออเดอร์ร้านการ์ดโปเกม่อน</h1>
+        <div class="header-actions">
+            <button class="btn btn-theme" onclick="openSettingsModal('products')">จัดการสินค้า/หมวดหมู่/ภาษา</button>
+            <button class="btn btn-theme" onclick="openCustomerModal()">ลูกค้า (<span id="customerCountBadge">0</span>)</button>
+            <button class="btn btn-theme" id="themeToggleBtn" onclick="toggleDarkMode()">โหมดมืด</button>
+            <button class="btn btn-theme" onclick="backupData()">สำรองข้อมูล</button>
+            <button class="btn btn-theme" onclick="document.getElementById('restoreFile').click()">กู้คืน</button>
+            <input type="file" id="restoreFile" accept=".json" hidden onchange="restoreData(this)">
+            <button class="btn btn-theme" onclick="logout()">ออกจากระบบ</button>
+            <button class="btn btn-success" onclick="exportToCSV()">Excel (CSV)</button>
+        </div>
+    </header>
+
+    <!-- แถบสรุปยอด -->
+    <div class="stats-bar">
+        <div class="stat-card">
+            <div class="stat-title">จำนวนลูกค้า / ออเดอร์</div>
+            <div class="stat-value" id="statTotalOrders">0 คน / 0 รายการ</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-title">จำนวนสินค้าที่ขายได้</div>
+            <div class="stat-value" id="statTotalCards">0 ชิ้น</div>
+        </div>
+        <div class="stat-card pending">
+            <div class="stat-title">รอโอน / รอจัดส่ง</div>
+            <div class="stat-value" id="statPending">0 รายการ</div>
+        </div>
+        <div class="stat-card revenue">
+            <div class="stat-title">ยอดขายรวมทั้งหมด</div>
+            <div class="stat-value" id="statRevenue">฿0</div>
+        </div>
+    </div>
+
+    <!-- ฟอร์มเพิ่มออเดอร์ -->
+    <div class="card">
+        <h2>
+            <span>บันทึกคำสั่งซื้อใหม่</span>
+            <div style="display: flex; gap: 6px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openSettingsModal('products')">+ เพิ่มสินค้าเข้าคลัง</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="clearCustomerInput()">ล้างชื่อลูกค้า</button>
+            </div>
+        </h2>
+        <form id="orderForm" onsubmit="addOrder(event)">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>ชื่อลูกค้า / ชื่อบัญชี *</label>
+                    <input type="text" id="customerName" list="savedCustomersList" placeholder="เช่น คุณเอ (TikTok)" autocomplete="off" required>
+                    <datalist id="savedCustomersList"></datalist>
+                </div>
+                <div class="form-group">
+                    <label>หมวดหมู่ *</label>
+                    <select id="category"></select>
+                </div>
+                <div class="form-group">
+                    <label>ชื่อรายการ / สินค้า *</label>
+                    <input type="text" id="cardName" list="savedProductsList" placeholder="พิมพ์ชื่อ หรือเลือกจากคลัง" oninput="onProductInput()" autocomplete="off" required>
+                    <datalist id="savedProductsList"></datalist>
+                </div>
+                <div class="form-group">
+                    <label>ภาษา</label>
+                    <select id="cardLang" onchange="onProductInput()"></select>
+                </div>
+                <div class="form-group">
+                    <label>จำนวน *</label>
+                    <input type="number" id="qty" value="1" min="1" oninput="updatePriceByQty()" required>
+                </div>
+                <div class="form-group">
+                    <label>ราคารวม (บาท) *</label>
+                    <input type="number" id="price" oninput="selectedUnitPrice = null" placeholder="0" min="0" required>
+                </div>
+                <div class="form-group">
+                    <label>สถานะเริ่มต้น</label>
+                    <select id="status">
+                        <option value="รอโอน">รอโอน</option>
+                        <option value="โอนแล้ว (รอส่ง)">โอนแล้ว (รอส่ง)</option>
+                        <option value="จัดส่งแล้ว">จัดส่งแล้ว</option>
+                    </select>
+                </div>
+                <div class="form-group full">
+                    <label>หมายเหตุ / เบอร์จุ่ม / เลขพัสดุ</label>
+                    <input type="text" id="note" placeholder="เช่น เปิดซองในไลฟ์, เก็บเข้าคลัง, ส่ง Flash">
+                </div>
+            </div>
+
+            <!-- แถบกดเลือกชื่อลูกค้าล่าสุดแบบด่วน -->
+            <div class="quick-bar" id="quickCustomersBar" style="display: none;">
+                <span class="quick-label">ลูกค้าล่าสุด:</span>
+                <div id="quickCustomerChips" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+            </div>
+
+            <!-- แถบกดเลือกสินค้าประจำแบบด่วน -->
+            <div class="quick-bar" id="quickProductsBar" style="display: none;">
+                <span class="quick-label">สินค้าที่ใช้บ่อย:</span>
+                <div id="quickProductChips" style="display: flex; flex-wrap: wrap; gap: 6px;"></div>
+            </div>
+
+            <div style="margin-top: 15px; display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;">
+                <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.85rem; margin: 0;">
+                    <input type="checkbox" id="autoSaveProductCheck" checked> จำชื่อสินค้านี้ไว้ใช้ซ้ำอัตโนมัติ
+                </label>
+                <button type="submit" class="btn btn-primary">บันทึกออเดอร์</button>
+            </div>
+        </form>
+    </div>
+
+    <!-- ตารางรายการออเดอร์ -->
+    <div class="card">
+        <h2>
+            <span>รายการสั่งซื้อ</span>
+            <div class="view-toggle">
+                <button type="button" class="btn btn-outline btn-sm active" id="btnViewGrouped" onclick="setViewMode('grouped')">จัดกลุ่มตามลูกค้า</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnViewFlat" onclick="setViewMode('flat')">ดูแบบรายการทั้งหมด</button>
+            </div>
+        </h2>
+
+        <div class="toolbar">
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="ค้นหาชื่อลูกค้า, รายการ, หมายเหตุ..." onkeyup="renderTable()">
+                <select id="filterCategory" onchange="renderTable()"></select>
+                <select id="filterLang" onchange="renderTable()"></select>
+                <select id="filterStatus" onchange="renderTable()">
+                    <option value="ALL">ทุกสถานะ</option>
+                    <option value="รอโอน">รอโอน</option>
+                    <option value="โอนแล้ว (รอส่ง)">โอนแล้ว (รอส่ง)</option>
+                    <option value="จัดส่งแล้ว">จัดส่งแล้ว</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- พื้นที่แสดงผล (รองรับทั้งแบบจัดกลุ่มและแบบตารางรวม) -->
+        <div id="ordersDisplayArea"></div>
+    </div>
+</div>
+
+<!-- หน้าต่างจัดการ สินค้า / หมวดหมู่ / ภาษา -->
+<div class="modal-overlay" id="settingsModal" onclick="if(event.target === this) closeSettingsModal()">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3>จัดการตัวเลือกสินค้า หมวดหมู่ และภาษา</h3>
+            <button class="btn btn-danger" onclick="closeSettingsModal()">ปิด</button>
+        </div>
+
+        <div class="tabs">
+            <button class="tab-btn active" id="tabBtn-products" onclick="switchTab('products')">รายการสินค้า</button>
+            <button class="tab-btn" id="tabBtn-categories" onclick="switchTab('categories')">หมวดหมู่</button>
+            <button class="tab-btn" id="tabBtn-languages" onclick="switchTab('languages')">ภาษา</button>
+        </div>
+
+        <!-- แท็บ 1: รายการสินค้า -->
+        <div class="tab-content active" id="tab-products">
+            <div class="add-row">
+                <input type="text" id="newProdName" placeholder="ชื่อสินค้า เช่น ตู้ 151 / ซอง SV8" style="flex: 2; min-width: 150px;">
+                <select id="newProdCat" style="flex: 1;"></select>
+                <select id="newProdLang" style="flex: 1;"></select>
+                <input type="number" id="newProdPrice" placeholder="ราคา/ชิ้น" min="0" style="width: 100px;">
+                <button class="btn btn-primary btn-sm" onclick="addProductManual()">+ เพิ่ม</button>
+            </div>
+            <div class="list-scroll" id="productModalList"></div>
+        </div>
+
+        <!-- แท็บ 2: หมวดหมู่ -->
+        <div class="tab-content" id="tab-categories">
+            <div class="add-row">
+                <input type="text" id="newCatName" placeholder="ชื่อหมวดหมู่ใหม่ เช่น บ็อกซ์ / สลีฟ / เกรดการ์ด" style="flex: 1;">
+                <button class="btn btn-primary btn-sm" onclick="addCategoryManual()">+ เพิ่มหมวดหมู่</button>
+            </div>
+            <div class="list-scroll" id="categoryModalList"></div>
+        </div>
+
+        <!-- แท็บ 3: ภาษา -->
+        <div class="tab-content" id="tab-languages">
+            <div class="add-row">
+                <input type="text" id="newLangName" placeholder="ชื่อภาษาใหม่ เช่น CN (จีน) / KR (เกาหลี)" style="flex: 1;">
+                <button class="btn btn-primary btn-sm" onclick="addLanguageManual()">+ เพิ่มภาษา</button>
+            </div>
+            <div class="list-scroll" id="languageModalList"></div>
+        </div>
+    </div>
+</div>
+
+<!-- หน้าต่างจัดการรายชื่อลูกค้า -->
+<div class="modal-overlay" id="customerModal" onclick="if(event.target === this) closeCustomerModal()">
+    <div class="modal-box">
+        <div class="modal-header">
+            <h3>ฐานข้อมูลรายชื่อลูกค้า</h3>
+            <button class="btn btn-danger" onclick="closeCustomerModal()">ปิด</button>
+        </div>
+        <div class="add-row">
+            <input type="text" id="newCustomerNameInput" placeholder="เพิ่มชื่อลูกค้าใหม่..." style="flex: 1;">
+            <button class="btn btn-primary btn-sm" onclick="addCustomerManual()">+ เพิ่มชื่อ</button>
+        </div>
+        <div class="list-scroll" id="customerModalList"></div>
+    </div>
+</div>
+
+<script src="js/app.js"></script>
+
+<script src="js/backup.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<div id="login" style="position:fixed;inset:0;background:var(--bg);z-index:2000;display:flex;align-items:center;justify-content:center">
+  <form class="card" style="display:flex;flex-direction:column;gap:10px;width:300px" onsubmit="login(event)">
+    <h3>PokemeowTCG</h3>
+    <input id="email" name="email" autocomplete="username" type="email" placeholder="อีเมล" required>
+    <input id="password" name="password" autocomplete="current-password" type="password" placeholder="รหัสผ่าน" required oninput="document.getElementById('loginError').textContent = ''">
+    <label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" onchange="document.getElementById('password').type = this.checked ? 'text' : 'password'"> แสดงรหัสผ่าน</label>
+    <div id="loginError" role="alert" style="color:var(--primary);font-size:.85rem"></div>
+    <button class="btn btn-primary">เข้าสู่ระบบ</button>
+  </form>
+</div>
+<div id="syncState" style="position:fixed;bottom:10px;right:10px;font-size:.8rem;background:var(--card-bg);padding:4px 10px;border-radius:8px"></div>
+<script src="js/sync.js"></script>
+<div class="modal-overlay" id="billModal" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal-box" style="max-width:420px;overflow-y:auto;gap:8px">
+    <textarea id="billInfo" rows="3" placeholder="ชื่อร้าน (บรรทัดแรก)&#10;ธนาคาร / เลขบัญชี / ชื่อบัญชี" style="padding:8px;background:var(--input-bg);color:var(--text)" onchange="saveBillInfo()"></textarea>
+    <img id="billImg" alt="บิล" style="width:100%;border:1px solid var(--border)">
+    <button class="btn btn-primary" onclick="copyBill()">คัดลอกรูป</button>
+    <button class="btn btn-secondary" onclick="downloadBill()">บันทึกรูป</button>
+    <a class="btn btn-success" href="https://chat.line.biz/" target="_blank" rel="noopener" style="text-decoration:none">เปิดแชท LINE OA</a>
+    <button class="btn btn-outline" onclick="document.getElementById('billModal').style.display='none'">ปิด</button>
+  </div>
+</div>
+<script src="js/bill.js"></script>
+<script src="js/mobile-table.js"></script>
+<script src="js/menu.js"></script>
+<script src="js/logo-data.js"></script>
+<script src="js/logo.js"></script>
+<script src="js/more-dashboard.js"></script>
+<script src="js/accounting.js"></script>
+<script src="js/user.js"></script>
+<div class="modal-overlay" id="editModal" style="z-index:1001">
+  <form class="modal-box" id="editForm" style="max-width:420px;overflow-y:auto;gap:8px"><h3>แก้ไขคำสั่งซื้อ</h3>
+    <label>ชื่อลูกค้า</label><input name="customerName" required><label>สินค้า</label><input name="cardName" required>
+    <label>จำนวน</label><input name="qty" type="number" min="1" required><label>ราคารวม (บาท)</label><input name="price" type="number" min="0" step="0.01" required>
+    <label>ที่อยู่จัดส่ง</label><textarea name="address" rows="3" style="background:var(--input-bg);color:var(--text);padding:8px"></textarea>
+    <label>เลขพัสดุ</label><input name="tracking"><label>หมายเหตุ</label><input name="note">
+    <button class="btn btn-primary">บันทึกการแก้ไข</button><button type="button" class="btn btn-outline" onclick="document.getElementById('editModal').style.display='none'">ยกเลิก</button>
+  </form>
+</div>
+<script src="js/edit-stock.js"></script>
+<script src="js/bill-copy.js"></script>
+</body>
+</html>
+
